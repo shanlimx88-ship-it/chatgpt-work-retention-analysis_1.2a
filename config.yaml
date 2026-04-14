@@ -1,0 +1,65 @@
+# ============================================================
+# Skill 1.2A — State Transition & Time-to-Transition Analysis
+# ============================================================
+
+data:
+  raw_path: "data/raw/sample_data.csv"
+  date_format: "%Y-%m-%d"
+
+states:
+  # S0: New user — first 7 days from registration
+  s0_window_days: 7
+
+  # S1: Activated — completed ≥1 High-Value Action
+  s1_hva_min: 1
+
+  # S2: Habitual — N consecutive calendar weeks with ≥ active_days_per_week active days
+  # "Consecutive" means no full calendar week with zero sessions may intervene.
+  # If a week is broken, the counter resets.
+  s2_consecutive_weeks: 3
+  s2_active_days_per_week: 3
+
+  # S3: Value-Realized — must be S2 + adoption_rate > threshold
+  # adoption_rate proxy: fraction of sessions where message_count >= edit_proxy_min_turns
+  # (high turn count = user is iterating less = accepting AI output more)
+  s3_requires_s2: true
+  s3_adoption_rate_threshold: 0.60
+  s3_edit_proxy_min_turns: 5   # sessions with ≥5 turns treated as "accepted output"
+
+  # S4: Embedded — must be S3 + ≥ min_surfaces distinct tools_used + sustained ≥ days
+  s4_requires_s3: true
+  s4_min_surfaces: 3
+  s4_sustained_days: 60
+
+  # Churn: no session for ≥ churn_gap_days after last session
+  # (applied at analysis time relative to observation end date)
+  churn_gap_days: 30
+
+hva:
+  # High-Value Action triggers (mapped to available data fields)
+  # Each entry: field_name, operator, threshold
+  # Field names come from the session-level data.
+  triggers:
+    - {field: "session_duration_min", op: ">=", value: 20}    # long session proxy
+    - {field: "message_count",        op: ">=", value: 5}     # multi-turn conversation
+    - {field: "tools_used",           op: "contains_any",
+       values: ["code_interpreter", "data_analysis", "python"]}  # tool usage
+
+analysis:
+  # Observation end date (ISO format). Leave blank to use max(session_date) in data.
+  observation_end: ""
+  # Minimum users in a state pair for time-to-transition stats to be reported
+  min_users_for_stats: 20
+  # Bootstrap iterations for median CI
+  bootstrap_n: 500
+  bootstrap_seed: 42
+
+output:
+  figures_dir: "output/figures"
+  reports_dir: "output/reports"
+  report_prefix: "state_transition_report"
+
+logging:
+  level: "INFO"
+  format: "%(asctime)s [%(levelname)s] %(name)s — %(message)s"
+  datefmt: "%Y-%m-%d %H:%M:%S"

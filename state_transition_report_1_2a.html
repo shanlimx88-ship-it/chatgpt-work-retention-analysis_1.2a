@@ -1,0 +1,785 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>Skill 1.2A — State Transition Analysis</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.9.0/d3.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/d3-sankey/0.12.3/d3-sankey.min.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=DM+Serif+Display:ital@0;1&family=DM+Mono:wght@400;500&family=DM+Sans:wght@300;400;500;600&display=swap" rel="stylesheet"/>
+<style>
+/* ── Reset & tokens ───────────────────────────────────────────────────── */
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+:root {
+  --bg:       #0f1117;
+  --surface:  #1a1d27;
+  --surface2: #22263a;
+  --border:   #2e3348;
+  --text:     #e2e8f0;
+  --muted:    #64748b;
+  --accent:   #6366f1;
+  --accent2:  #a78bfa;
+  --s0: #94a3b8; --s1: #60a5fa; --s2: #34d399;
+  --s3: #f59e0b; --s4: #8b5cf6; --churn: #f87171;
+  --font-display: 'DM Serif Display', serif;
+  --font-body:    'DM Sans', sans-serif;
+  --font-mono:    'DM Mono', monospace;
+  --radius: 12px;
+}
+body { font-family: var(--font-body); background: var(--bg); color: var(--text);
+       font-size: 15px; line-height: 1.6; min-height: 100vh; }
+
+/* ── Header ───────────────────────────────────────────────────────────── */
+header {
+  background: linear-gradient(135deg, #1a1d27 0%, #12151f 100%);
+  border-bottom: 1px solid var(--border);
+  padding: 2.5rem 3rem 2rem;
+  position: relative; overflow: hidden;
+}
+header::before {
+  content: ''; position: absolute; top: -60px; right: -60px;
+  width: 300px; height: 300px; border-radius: 50%;
+  background: radial-gradient(circle, #6366f130 0%, transparent 70%);
+  pointer-events: none;
+}
+header h1 {
+  font-family: var(--font-display); font-size: 2rem; font-weight: 400;
+  letter-spacing: -0.02em; color: var(--text);
+  background: linear-gradient(135deg, #e2e8f0, var(--accent2));
+  -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+}
+header p { color: var(--muted); font-size: 0.9rem; margin-top: 0.4rem; }
+.meta-row { display: flex; gap: 1.2rem; margin-top: 1rem; flex-wrap: wrap; }
+.meta-pill {
+  background: var(--surface2); border: 1px solid var(--border);
+  border-radius: 99px; padding: 0.25rem 0.9rem;
+  font-size: 0.78rem; color: var(--muted); font-family: var(--font-mono);
+}
+
+/* ── Layout ───────────────────────────────────────────────────────────── */
+main { max-width: 1280px; margin: 0 auto; padding: 2.5rem 2rem; }
+.section { margin-bottom: 3.5rem; }
+.section-title {
+  font-family: var(--font-display); font-size: 1.25rem; font-weight: 400;
+  color: var(--text); margin-bottom: 1.2rem;
+  display: flex; align-items: center; gap: 0.7rem;
+}
+.section-title::before {
+  content: ''; display: inline-block; width: 4px; height: 1.2em;
+  background: linear-gradient(180deg, var(--accent), var(--accent2));
+  border-radius: 2px;
+}
+.card {
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--radius); overflow: hidden;
+}
+.card-body { padding: 1.5rem; }
+.card-title {
+  font-size: 0.78rem; font-weight: 600; text-transform: uppercase;
+  letter-spacing: .08em; color: var(--muted);
+  padding: 0.8rem 1.5rem; border-bottom: 1px solid var(--border);
+}
+
+/* ── KPI Grid ─────────────────────────────────────────────────────────── */
+.kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px,1fr)); gap: 1rem; }
+.kpi-card {
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--radius); padding: 1.4rem 1.2rem;
+  transition: border-color 0.2s;
+}
+.kpi-card:hover { border-color: var(--accent); }
+.kpi-label { font-size: 0.75rem; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); }
+.kpi-value { font-family: var(--font-display); font-size: 2.2rem; margin: 0.3rem 0 0.1rem; }
+.kpi-sub   { font-size: 0.78rem; color: var(--muted); }
+
+/* ── State pill / badge ───────────────────────────────────────────────── */
+.state-pill {
+  display: inline-block; padding: 0.15rem 0.55rem; border-radius: 99px;
+  font-size: 0.78rem; font-weight: 600; border: 1px solid;
+  font-family: var(--font-mono);
+}
+.badge-jump {
+  display: inline-block; background: #f59e0b22; color: #f59e0b;
+  border: 1px solid #f59e0b44; border-radius: 99px;
+  font-size: 0.7rem; padding: 0.1rem 0.4rem; margin-left: 0.3rem;
+  font-family: var(--font-mono);
+}
+
+/* ── Data table ───────────────────────────────────────────────────────── */
+.data-table { width: 100%; border-collapse: collapse; font-size: 0.86rem; }
+.data-table th {
+  background: var(--surface2); color: var(--muted);
+  text-transform: uppercase; letter-spacing: .06em; font-size: 0.73rem;
+  padding: 0.65rem 0.9rem; text-align: left; border-bottom: 1px solid var(--border);
+  white-space: nowrap; cursor: pointer; user-select: none;
+}
+.data-table th:hover { color: var(--text); }
+.data-table td { padding: 0.6rem 0.9rem; border-bottom: 1px solid var(--border); }
+.data-table tr:last-child td { border-bottom: none; }
+.data-table tr:hover td { background: var(--surface2); }
+.num { text-align: right; font-family: var(--font-mono); }
+.bold { font-weight: 600; }
+.muted { color: var(--muted); font-size: 0.8rem; }
+.intervention { color: var(--accent2); font-weight: 600; font-family: var(--font-mono); }
+
+/* ── Intervention guide ───────────────────────────────────────────────── */
+.intervention-grid { display: grid; gap: 1rem; }
+.intervention-item {
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--radius); padding: 1.2rem 1.4rem;
+  display: flex; align-items: flex-start; gap: 1.2rem;
+  transition: border-color 0.2s;
+}
+.intervention-item:hover { border-color: var(--accent); }
+.intervention-arrow { display: flex; align-items: center; gap: 0.4rem; flex-shrink: 0; }
+.arrow { color: var(--muted); font-size: 1.1rem; }
+.intervention-action { font-weight: 500; margin-bottom: 0.3rem; }
+.intervention-meta { font-size: 0.82rem; color: var(--muted); }
+.warn { color: #fbbf24; }
+
+/* ── Method list ──────────────────────────────────────────────────────── */
+.method-list { padding-left: 1.4rem; }
+.method-list li { margin-bottom: 0.6rem; color: var(--muted); font-size: 0.88rem; }
+.method-list li b { color: var(--text); }
+
+/* ── Warning banner ───────────────────────────────────────────────────── */
+.warn-banner {
+  background: #f59e0b11; border: 1px solid #f59e0b33;
+  border-radius: 8px; padding: 0.8rem 1.2rem;
+  font-size: 0.85rem; color: #fbbf24; margin-bottom: 1.2rem;
+}
+
+/* ── SVG charts ───────────────────────────────────────────────────────── */
+.chart-wrap {
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--radius); overflow: hidden;
+}
+.chart-title {
+  font-size: 0.78rem; font-weight: 600; text-transform: uppercase;
+  letter-spacing: .07em; color: var(--muted);
+  padding: 0.85rem 1.4rem; border-bottom: 1px solid var(--border);
+}
+svg text { font-family: var(--font-body); }
+
+/* ── Two-col grid ─────────────────────────────────────────────────────── */
+.two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem; }
+@media(max-width: 900px) { .two-col { grid-template-columns: 1fr; } }
+
+/* ── Footer ───────────────────────────────────────────────────────────── */
+footer {
+  text-align: center; padding: 2rem; color: var(--muted); font-size: 0.8rem;
+  border-top: 1px solid var(--border);
+}
+</style>
+</head>
+<body>
+
+<!-- ═══ HEADER ══════════════════════════════════════════════════════════ -->
+<header>
+  <h1>Skill 1.2A — State Transition &amp; Time-to-Transition Analysis</h1>
+  <p>ChatGPT for Work · User Lifecycle Progression</p>
+  <div class="meta-row">
+    <span class="meta-pill">📅 2026-04-14 00:49</span>
+    <span class="meta-pill">👥 5,000 users</span>
+    <span class="meta-pill">📋 160,500 sessions</span>
+  </div>
+</header>
+
+<main>
+
+<!-- ═══ 1. KPI CARDS ════════════════════════════════════════════════════ -->
+<div class="section">
+  <div class="section-title">Overview</div>
+  <div class="kpi-grid">
+            <div class="kpi-card">
+              <div class="kpi-label">Total Users</div>
+              <div class="kpi-value" style="color:#60a5fa">5,000</div>
+              <div class="kpi-sub">analysed cohort</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">Reached S2+</div>
+              <div class="kpi-value" style="color:#34d399">2,511</div>
+              <div class="kpi-sub">50.2% habitual or beyond</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">Power Users S4</div>
+              <div class="kpi-value" style="color:#8b5cf6">767</div>
+              <div class="kpi-sub">15.3% fully embedded</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">Churned</div>
+              <div class="kpi-value" style="color:#f87171">4,424</div>
+              <div class="kpi-sub">88.5% (30-day gap)</div>
+            </div></div>
+</div>
+
+<!-- ═══ 2. FUNNEL ═══════════════════════════════════════════════════════ -->
+<div class="section">
+  <div class="section-title">User Lifecycle Funnel</div>
+  <div class="chart-wrap">
+    <div class="chart-title">Cumulative users reaching each state (ever)</div>
+    <div id="funnel-chart" style="padding:1.5rem 1.5rem 1rem;"></div>
+  </div>
+</div>
+
+<!-- ═══ 3. TRANSITION MATRIX + SANKEY ═══════════════════════════════════ -->
+<div class="section">
+  <div class="section-title">Transition Probabilities</div>
+  <div class="warn-banner">
+    ⚑ The matrix shows probabilities of observed transitions allowing jumps.
+    Each user contributes at most one edge per (from, to) pair to avoid double-counting.
+    CHURN is included as a destination only.
+  </div>
+  <div class="two-col">
+    <div class="chart-wrap">
+      <div class="chart-title">Transition Matrix Heatmap (row = from, col = to)</div>
+      <div id="matrix-chart"></div>
+    </div>
+    <div class="chart-wrap">
+      <div class="chart-title">Sankey Flow Diagram</div>
+      <div id="sankey-chart"></div>
+    </div>
+  </div>
+</div>
+
+<!-- ═══ 4. TIME-TO-TRANSITION ═══════════════════════════════════════════ -->
+<div class="section">
+  <div class="section-title">Time-to-Transition Statistics</div>
+  <div class="warn-banner">
+    ⚑ "Jump" transitions (e.g. S0→S3) reflect users who skipped intermediate states.
+    Median CI uses 95% percentile bootstrap (500 iterations).
+    Intervention Day = median + 1 (earliest suggested nudge point).
+  </div>
+  <div class="card">
+    <div class="card-title">All observed state pairs · click column headers to sort</div>
+    <div style="overflow-x:auto; padding: 0.5rem 0;">
+      
+        <table id="ttt-table" class="data-table">
+          <thead>
+            <tr>
+              <th>From</th><th>To</th><th>N Users</th>
+              <th>Mean (d)</th><th>Median [95% CI]</th>
+              <th>P10 (d)</th><th>P90 (d)</th><th>Std</th>
+              <th title="Suggested day for product intervention">Intervention Day</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><span class="state-pill" style="background:#94a3b822;color:#94a3b8;border-color:#94a3b844">S0</span></td>
+              <td><span class="state-pill" style="background:#f8717122;color:#f87171;border-color:#f8717144">CHURN</span> <span class="badge-jump">jump</span></td>
+              <td class="num">4,424</td>
+              <td class="num">78.1</td>
+              <td class="num bold">74.0 <small class="muted">[73.0–74.0]</small></td>
+              <td class="num">37.0</td>
+              <td class="num">178.0</td>
+              <td class="num">39.3</td>
+              <td class="num intervention">75</td>
+            </tr>
+            <tr>
+              <td><span class="state-pill" style="background:#94a3b822;color:#94a3b8;border-color:#94a3b844">S0</span></td>
+              <td><span class="state-pill" style="background:#60a5fa22;color:#60a5fa;border-color:#60a5fa44">S1</span> </td>
+              <td class="num">287</td>
+              <td class="num">5.4</td>
+              <td class="num bold">6.0 <small class="muted">[5.0–6.0]</small></td>
+              <td class="num">2.0</td>
+              <td class="num">8.0</td>
+              <td class="num">2.2</td>
+              <td class="num intervention">7</td>
+            </tr>
+            <tr>
+              <td><span class="state-pill" style="background:#94a3b822;color:#94a3b8;border-color:#94a3b844">S0</span></td>
+              <td><span class="state-pill" style="background:#34d39922;color:#34d399;border-color:#34d39944">S2</span> <span class="badge-jump">jump</span></td>
+              <td class="num">2,511</td>
+              <td class="num">25.8</td>
+              <td class="num bold">23.0 <small class="muted">[23.0–23.0]</small></td>
+              <td class="num">18.0</td>
+              <td class="num">40.0</td>
+              <td class="num">8.9</td>
+              <td class="num intervention">24</td>
+            </tr>
+            <tr>
+              <td><span class="state-pill" style="background:#94a3b822;color:#94a3b8;border-color:#94a3b844">S0</span></td>
+              <td><span class="state-pill" style="background:#f59e0b22;color:#f59e0b;border-color:#f59e0b44">S3</span> <span class="badge-jump">jump</span></td>
+              <td class="num">2,009</td>
+              <td class="num">25.7</td>
+              <td class="num bold">23.0 <small class="muted">[23.0–23.0]</small></td>
+              <td class="num">18.0</td>
+              <td class="num">39.0</td>
+              <td class="num">8.9</td>
+              <td class="num intervention">24</td>
+            </tr>
+            <tr>
+              <td><span class="state-pill" style="background:#94a3b822;color:#94a3b8;border-color:#94a3b844">S0</span></td>
+              <td><span class="state-pill" style="background:#8b5cf622;color:#8b5cf6;border-color:#8b5cf644">S4</span> <span class="badge-jump">jump</span></td>
+              <td class="num">767</td>
+              <td class="num">60.7</td>
+              <td class="num bold">61.0 <small class="muted">[60.0–61.0]</small></td>
+              <td class="num">60.0</td>
+              <td class="num">62.0</td>
+              <td class="num">0.7</td>
+              <td class="num intervention">62</td>
+            </tr>
+            <tr>
+              <td><span class="state-pill" style="background:#60a5fa22;color:#60a5fa;border-color:#60a5fa44">S1</span></td>
+              <td><span class="state-pill" style="background:#f8717122;color:#f87171;border-color:#f8717144">CHURN</span> <span class="badge-jump">jump</span></td>
+              <td class="num">4,376</td>
+              <td class="num">78.2</td>
+              <td class="num bold">74.0 <small class="muted">[73.0–74.0]</small></td>
+              <td class="num">36.0</td>
+              <td class="num">178.0</td>
+              <td class="num">39.7</td>
+              <td class="num intervention">75</td>
+            </tr>
+            <tr>
+              <td><span class="state-pill" style="background:#60a5fa22;color:#60a5fa;border-color:#60a5fa44">S1</span></td>
+              <td><span class="state-pill" style="background:#34d39922;color:#34d399;border-color:#34d39944">S2</span> </td>
+              <td class="num">2,511</td>
+              <td class="num">25.8</td>
+              <td class="num bold">23.0 <small class="muted">[23.0–23.0]</small></td>
+              <td class="num">18.0</td>
+              <td class="num">40.0</td>
+              <td class="num">8.9</td>
+              <td class="num intervention">24</td>
+            </tr>
+            <tr>
+              <td><span class="state-pill" style="background:#60a5fa22;color:#60a5fa;border-color:#60a5fa44">S1</span></td>
+              <td><span class="state-pill" style="background:#f59e0b22;color:#f59e0b;border-color:#f59e0b44">S3</span> <span class="badge-jump">jump</span></td>
+              <td class="num">2,009</td>
+              <td class="num">25.7</td>
+              <td class="num bold">23.0 <small class="muted">[23.0–23.0]</small></td>
+              <td class="num">18.0</td>
+              <td class="num">39.0</td>
+              <td class="num">8.9</td>
+              <td class="num intervention">24</td>
+            </tr>
+            <tr>
+              <td><span class="state-pill" style="background:#60a5fa22;color:#60a5fa;border-color:#60a5fa44">S1</span></td>
+              <td><span class="state-pill" style="background:#8b5cf622;color:#8b5cf6;border-color:#8b5cf644">S4</span> <span class="badge-jump">jump</span></td>
+              <td class="num">767</td>
+              <td class="num">60.7</td>
+              <td class="num bold">61.0 <small class="muted">[60.0–61.0]</small></td>
+              <td class="num">60.0</td>
+              <td class="num">62.0</td>
+              <td class="num">0.7</td>
+              <td class="num intervention">62</td>
+            </tr>
+            <tr>
+              <td><span class="state-pill" style="background:#34d39922;color:#34d399;border-color:#34d39944">S2</span></td>
+              <td><span class="state-pill" style="background:#f8717122;color:#f87171;border-color:#f8717144">CHURN</span> <span class="badge-jump">jump</span></td>
+              <td class="num">2,095</td>
+              <td class="num">80.6</td>
+              <td class="num bold">65.0 <small class="muted">[65.0–66.0]</small></td>
+              <td class="num">48.4</td>
+              <td class="num">156.0</td>
+              <td class="num">39.6</td>
+              <td class="num intervention">66</td>
+            </tr>
+            <tr>
+              <td><span class="state-pill" style="background:#34d39922;color:#34d399;border-color:#34d39944">S2</span></td>
+              <td><span class="state-pill" style="background:#8b5cf622;color:#8b5cf6;border-color:#8b5cf644">S4</span> <span class="badge-jump">jump</span></td>
+              <td class="num">755</td>
+              <td class="num">34.8</td>
+              <td class="num bold">38.0 <small class="muted">[37.5–38.0]</small></td>
+              <td class="num">20.0</td>
+              <td class="num">42.0</td>
+              <td class="num">8.6</td>
+              <td class="num intervention">39</td>
+            </tr>
+            <tr>
+              <td><span class="state-pill" style="background:#f59e0b22;color:#f59e0b;border-color:#f59e0b44">S3</span></td>
+              <td><span class="state-pill" style="background:#f8717122;color:#f87171;border-color:#f8717144">CHURN</span> <span class="badge-jump">jump</span></td>
+              <td class="num">1,628</td>
+              <td class="num">87.0</td>
+              <td class="num bold">67.0 <small class="muted">[66.0–67.0]</small></td>
+              <td class="num">50.0</td>
+              <td class="num">157.0</td>
+              <td class="num">42.6</td>
+              <td class="num intervention">68</td>
+            </tr>
+            <tr>
+              <td><span class="state-pill" style="background:#f59e0b22;color:#f59e0b;border-color:#f59e0b44">S3</span></td>
+              <td><span class="state-pill" style="background:#8b5cf622;color:#8b5cf6;border-color:#8b5cf644">S4</span> </td>
+              <td class="num">755</td>
+              <td class="num">34.8</td>
+              <td class="num bold">38.0 <small class="muted">[38.0–38.0]</small></td>
+              <td class="num">20.0</td>
+              <td class="num">42.0</td>
+              <td class="num">8.6</td>
+              <td class="num intervention">39</td>
+            </tr>
+            <tr>
+              <td><span class="state-pill" style="background:#8b5cf622;color:#8b5cf6;border-color:#8b5cf644">S4</span></td>
+              <td><span class="state-pill" style="background:#f8717122;color:#f87171;border-color:#f8717144">CHURN</span> </td>
+              <td class="num">472</td>
+              <td class="num">117.9</td>
+              <td class="num bold">118.0 <small class="muted">[118.0–118.0]</small></td>
+              <td class="num">117.0</td>
+              <td class="num">119.0</td>
+              <td class="num">0.9</td>
+              <td class="num intervention">119</td>
+            </tr></tbody>
+        </table>
+    </div>
+  </div>
+</div>
+
+<!-- ═══ 5. INTERVENTION GUIDE ════════════════════════════════════════════ -->
+<div class="section">
+  <div class="section-title">Intervention Windows (Sequential Transitions)</div>
+  <div class="intervention-grid">
+    
+            <div class="intervention-item">
+              <div class="intervention-arrow">
+                <span class="state-pill" style="background:#94a3b822;color:#94a3b8;border-color:#94a3b844">S0</span>
+                <span class="arrow">→</span>
+                <span class="state-pill" style="background:#60a5fa22;color:#60a5fa;border-color:#60a5fa44">S1</span>
+              </div>
+              <div class="intervention-body">
+                <div class="intervention-action">Send activation guide + first HVA prompt on day 7</div>
+                <div class="intervention-meta">
+                  Median: <b>6.0d</b> &nbsp;|&nbsp;
+                  P90: <b>8.0d</b> &nbsp;|&nbsp;
+                  <span class="warn">Act before day 8 or user likely churns</span>
+                </div>
+              </div>
+            </div>
+            <div class="intervention-item">
+              <div class="intervention-arrow">
+                <span class="state-pill" style="background:#60a5fa22;color:#60a5fa;border-color:#60a5fa44">S1</span>
+                <span class="arrow">→</span>
+                <span class="state-pill" style="background:#34d39922;color:#34d399;border-color:#34d39944">S2</span>
+              </div>
+              <div class="intervention-body">
+                <div class="intervention-action">Trigger habit-formation email sequence on day 24</div>
+                <div class="intervention-meta">
+                  Median: <b>23.0d</b> &nbsp;|&nbsp;
+                  P90: <b>40.0d</b> &nbsp;|&nbsp;
+                  <span class="warn">Act before day 40 or user likely churns</span>
+                </div>
+              </div>
+            </div>
+            <div class="intervention-item">
+              <div class="intervention-arrow">
+                <span class="state-pill" style="background:#f59e0b22;color:#f59e0b;border-color:#f59e0b44">S3</span>
+                <span class="arrow">→</span>
+                <span class="state-pill" style="background:#8b5cf622;color:#8b5cf6;border-color:#8b5cf644">S4</span>
+              </div>
+              <div class="intervention-body">
+                <div class="intervention-action">Showcase integrations and multi-surface workflows on day 39</div>
+                <div class="intervention-meta">
+                  Median: <b>38.0d</b> &nbsp;|&nbsp;
+                  P90: <b>42.0d</b> &nbsp;|&nbsp;
+                  <span class="warn">Act before day 42 or user likely churns</span>
+                </div>
+              </div>
+            </div>
+            <div class="intervention-item">
+              <div class="intervention-arrow">
+                <span class="state-pill" style="background:#8b5cf622;color:#8b5cf6;border-color:#8b5cf644">S4</span>
+                <span class="arrow">→</span>
+                <span class="state-pill" style="background:#f8717122;color:#f87171;border-color:#f8717144">CHURN</span>
+              </div>
+              <div class="intervention-body">
+                <div class="intervention-action">Follow up with users on day 119</div>
+                <div class="intervention-meta">
+                  Median: <b>118.0d</b> &nbsp;|&nbsp;
+                  P90: <b>119.0d</b> &nbsp;|&nbsp;
+                  <span class="warn">Act before day 119 or user likely churns</span>
+                </div>
+              </div>
+            </div>
+  </div>
+</div>
+
+<!-- ═══ 6. METHODOLOGY ═══════════════════════════════════════════════════ -->
+<div class="section">
+  <div class="section-title">Methodology &amp; Limitations</div>
+  <div class="card">
+    <div class="card-body">
+        <ul class="method-list">
+          <li><b>S0</b>: All users begin here at registration date.</li>
+          <li><b>S1 (Activated)</b>: First session with a High-Value Action (HVA).
+            HVAs are detected by: session ≥ 20 min, message_count ≥ 5, or a
+            code/data tool used.</li>
+          <li><b>S2 (Habitual)</b>: 3 <em>consecutive</em> ISO calendar weeks
+            (Mon–Sun) each with ≥ 3 distinct active days. If any qualifying
+            week is broken, the streak resets.</li>
+          <li><b>S3 (Value-Realized)</b>: Requires S2 <em>plus</em> an adoption-rate proxy
+            &gt; 60%. Proxy = fraction of sessions with
+            message_count ≥ 5 turns (short sessions imply the user accepted
+            AI output rather than iteratively editing).</li>
+          <li><b>S4 (Embedded)</b>: Requires S3 <em>plus</em> ≥ 3 distinct
+            tools used across all sessions <em>plus</em> the user's session history
+            spans ≥ 60 days.</li>
+          <li><b>CHURN</b>: No session for ≥ 30 days before the observation
+            end date. This is a flag, not an absorbing state — re-engagement is possible.</li>
+          <li><b>Transition matrix</b>: Each user contributes at most one edge per
+            (from, to) state pair. CHURN is not a "from" state (no transitions out
+            of churn are modelled here).</li>
+          <li><b>Adoption-rate limitation</b>: The message_count proxy for S3 is
+            imperfect. Short conversations could mean quick rejection rather than
+            acceptance. Validate with A/B test or edit-distance data if available.</li>
+          <li><b>Bootstrap CI</b>: 95% percentile bootstrap on the median
+            (500 iterations).</li>
+        </ul></div>
+  </div>
+</div>
+
+</main>
+<footer>Skill 1.2A — State Transition Analysis &nbsp;|&nbsp; 2026-04-14 00:49</footer>
+
+<!-- ═══ D3 CHARTS ════════════════════════════════════════════════════════ -->
+<script>
+const FUNNEL_DATA   = [{"state": "S0", "n_users": 5000, "pct_of_total": 100.0}, {"state": "S1", "n_users": 4951, "pct_of_total": 99.0}, {"state": "S2", "n_users": 2511, "pct_of_total": 50.2}, {"state": "S3", "n_users": 2009, "pct_of_total": 40.2}, {"state": "S4", "n_users": 767, "pct_of_total": 15.3}, {"state": "CHURN", "n_users": 4424, "pct_of_total": 88.5}];
+const MATRIX_DATA   = {"states": ["S0", "S1", "S2", "S3", "S4", "CHURN"], "values": [[0.0, 0.029, 0.251, 0.201, 0.077, 0.442], [0.0, 0.0, 0.26, 0.208, 0.079, 0.453], [0.0, 0.0, 0.0, 0.0, 0.265, 0.735], [0.0, 0.0, 0.0, 0.0, 0.317, 0.683], [0.0, 0.0, 0.022, 0.022, 0.0, 0.955], [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]], "counts": [[0, 287, 2511, 2009, 767, 4424], [0, 0, 2511, 2009, 767, 4376], [0, 0, 0, 0, 755, 2095], [0, 0, 0, 0, 755, 1628], [0, 0, 11, 11, 0, 472], [0, 0, 0, 0, 0, 0]], "colors": {"S0": "#94a3b8", "S1": "#60a5fa", "S2": "#34d399", "S3": "#f59e0b", "S4": "#8b5cf6", "CHURN": "#f87171"}};
+const SANKEY_DATA   = {"nodes": [{"id": "S0", "label": "S0: New User\n(0-7 days)"}, {"id": "S1", "label": "S1: Activated\n(1+ HVA)"}, {"id": "S2", "label": "S2: Habitual\n(3 wks \u00d7 3 days)"}, {"id": "S3", "label": "S3: Value-Realized\n(adoption >60%)"}, {"id": "S4", "label": "S4: Embedded\n(3+ surfaces, 60d)"}, {"id": "CHURN", "label": "Churned\n(30d inactive)"}], "links": [{"source": 0, "target": 1, "value": 287, "pct": 5.7}, {"source": 0, "target": 2, "value": 2511, "pct": 50.2}, {"source": 0, "target": 3, "value": 2009, "pct": 40.2}, {"source": 0, "target": 4, "value": 767, "pct": 15.3}, {"source": 0, "target": 5, "value": 4424, "pct": 88.5}, {"source": 1, "target": 2, "value": 2511, "pct": 50.2}, {"source": 1, "target": 3, "value": 2009, "pct": 40.2}, {"source": 1, "target": 4, "value": 767, "pct": 15.3}, {"source": 1, "target": 5, "value": 4376, "pct": 87.5}, {"source": 2, "target": 4, "value": 755, "pct": 15.1}, {"source": 2, "target": 5, "value": 2095, "pct": 41.9}, {"source": 3, "target": 4, "value": 755, "pct": 15.1}, {"source": 3, "target": 5, "value": 1628, "pct": 32.6}, {"source": 4, "target": 5, "value": 472, "pct": 9.4}]};
+const STATE_COLORS  = {"S0": "#94a3b8", "S1": "#60a5fa", "S2": "#34d399", "S3": "#f59e0b", "S4": "#8b5cf6", "CHURN": "#f87171"};
+const STATES        = ["S0","S1","S2","S3","S4","CHURN"];
+
+// ── Colour helpers ──────────────────────────────────────────────────────
+function stateColor(s) { return STATE_COLORS[s] || "#888"; }
+
+// ══════════════════════════════════════════════════════════════════════════
+// FUNNEL CHART — horizontal bar
+// ══════════════════════════════════════════════════════════════════════════
+(function() {
+  const el   = document.getElementById("funnel-chart");
+  const W    = el.offsetWidth || 700;
+  const H    = FUNNEL_DATA.length * 52 + 40;
+  const ML   = 120, MR = 60, MT = 10, MB = 30;
+  const iW   = W - ML - MR;
+  const iH   = H - MT - MB;
+
+  const maxN = d3.max(FUNNEL_DATA, d => d.n_users);
+
+  const x = d3.scaleLinear().domain([0, maxN]).range([0, iW]);
+  const y = d3.scaleBand()
+    .domain(FUNNEL_DATA.map(d => d.state))
+    .range([0, iH]).padding(0.35);
+
+  const svg = d3.select(el).append("svg")
+    .attr("width", W).attr("height", H);
+  const g = svg.append("g").attr("transform", `translate(${ML},${MT})`);
+
+  // Gridlines
+  g.append("g").attr("class","grid")
+    .selectAll("line")
+    .data(x.ticks(5))
+    .join("line")
+      .attr("x1", d => x(d)).attr("x2", d => x(d))
+      .attr("y1", 0).attr("y2", iH)
+      .attr("stroke","#2e3348").attr("stroke-width",1);
+
+  // Bars
+  g.selectAll(".bar")
+    .data(FUNNEL_DATA)
+    .join("rect")
+      .attr("class","bar")
+      .attr("x", 0)
+      .attr("y", d => y(d.state))
+      .attr("width", 0)
+      .attr("height", y.bandwidth())
+      .attr("rx", 4)
+      .attr("fill", d => stateColor(d.state))
+      .attr("opacity", 0.85)
+    .transition().duration(800).delay((d,i) => i*80)
+      .attr("width", d => x(d.n_users));
+
+  // Labels: count + %
+  g.selectAll(".bar-label")
+    .data(FUNNEL_DATA)
+    .join("text")
+      .attr("x", d => x(d.n_users) + 8)
+      .attr("y", d => y(d.state) + y.bandwidth()/2)
+      .attr("dy", "0.35em")
+      .attr("fill", "#94a3b8")
+      .attr("font-size", "12px")
+      .attr("font-family", "'DM Mono', monospace")
+      .text(d => `${d.n_users.toLocaleString()}  (${d.pct_of_total}%)`);
+
+  // Y axis
+  g.append("g")
+    .call(d3.axisLeft(y).tickSize(0))
+    .call(gx => gx.select(".domain").remove())
+    .selectAll("text")
+      .attr("fill", d => stateColor(d))
+      .attr("font-size","13px")
+      .attr("font-family","'DM Mono',monospace")
+      .attr("font-weight","600");
+})();
+
+// ══════════════════════════════════════════════════════════════════════════
+// TRANSITION MATRIX HEATMAP
+// ══════════════════════════════════════════════════════════════════════════
+(function() {
+  const el    = document.getElementById("matrix-chart");
+  const states= MATRIX_DATA.states;
+  const vals  = MATRIX_DATA.values;
+  const cnts  = MATRIX_DATA.counts;
+  const n     = states.length;
+  const cellW = 68, cellH = 48, labelW = 72, labelH = 36;
+  const W     = labelW + n * cellW + 20;
+  const H     = labelH + n * cellH + 20;
+
+  const colorScale = d3.scaleSequential()
+    .domain([0, 1])
+    .interpolator(d3.interpolateBlues);
+
+  const svg = d3.select(el).append("svg")
+    .attr("width", W).attr("height", H);
+
+  // Column headers
+  svg.selectAll(".col-label")
+    .data(states)
+    .join("text")
+      .attr("x", (d,i) => labelW + i*cellW + cellW/2)
+      .attr("y", labelH - 6)
+      .attr("text-anchor","middle")
+      .attr("fill", d => stateColor(d))
+      .attr("font-size","11px")
+      .attr("font-family","'DM Mono',monospace")
+      .attr("font-weight","600")
+      .text(d => d);
+
+  // Row headers
+  svg.selectAll(".row-label")
+    .data(states)
+    .join("text")
+      .attr("x", labelW - 8)
+      .attr("y", (d,i) => labelH + i*cellH + cellH/2)
+      .attr("text-anchor","end")
+      .attr("dominant-baseline","middle")
+      .attr("fill", d => stateColor(d))
+      .attr("font-size","11px")
+      .attr("font-family","'DM Mono',monospace")
+      .attr("font-weight","600")
+      .text(d => d);
+
+  // Cells
+  const flat = [];
+  states.forEach((from,r) => states.forEach((to,c) => {
+    flat.push({ from, to, r, c, val: vals[r][c], cnt: cnts[r][c] });
+  }));
+
+  const cellG = svg.selectAll(".cell")
+    .data(flat)
+    .join("g")
+      .attr("class","cell")
+      .attr("transform", d => `translate(${labelW + d.c*cellW},${labelH + d.r*cellH})`);
+
+  cellG.append("rect")
+    .attr("width", cellW-2).attr("height", cellH-2)
+    .attr("rx", 4)
+    .attr("fill", d => d.val > 0 ? colorScale(d.val) : "#1a1d27")
+    .attr("stroke","#2e3348").attr("stroke-width","1");
+
+  cellG.append("text")
+    .attr("x", cellW/2).attr("y", cellH/2 - 5)
+    .attr("text-anchor","middle").attr("dominant-baseline","middle")
+    .attr("fill", d => d.val > 0.3 ? "#0f172a" : "#e2e8f0")
+    .attr("font-size","11px").attr("font-weight","600")
+    .attr("font-family","'DM Mono',monospace")
+    .text(d => d.val > 0 ? `${(d.val*100).toFixed(0)}%` : "");
+
+  cellG.append("text")
+    .attr("x", cellW/2).attr("y", cellH/2 + 9)
+    .attr("text-anchor","middle").attr("dominant-baseline","middle")
+    .attr("fill", d => d.val > 0.3 ? "#0f172a88" : "#64748b")
+    .attr("font-size","9px")
+    .attr("font-family","'DM Mono',monospace")
+    .text(d => d.cnt > 0 ? `n=${d.cnt}` : "");
+})();
+
+// ══════════════════════════════════════════════════════════════════════════
+// SANKEY DIAGRAM
+// ══════════════════════════════════════════════════════════════════════════
+(function() {
+  if (!SANKEY_DATA.links.length) return;
+  const el  = document.getElementById("sankey-chart");
+  const W   = el.offsetWidth || 420;
+  const H   = 360;
+  const PAD = { top:20, right:20, bottom:20, left:20 };
+
+  const sankey = d3.sankey()
+    .nodeId(d => d.index)
+    .nodeWidth(14)
+    .nodePadding(18)
+    .extent([[PAD.left, PAD.top], [W - PAD.right, H - PAD.bottom]]);
+
+  // Clone data (d3-sankey mutates)
+  const graph = sankey({
+    nodes: SANKEY_DATA.nodes.map((d,i) => Object.assign({}, d, {index:i})),
+    links: SANKEY_DATA.links.map(d => Object.assign({}, d)),
+  });
+
+  const svg = d3.select(el).append("svg").attr("width",W).attr("height",H);
+
+  // Links
+  svg.append("g").selectAll("path")
+    .data(graph.links)
+    .join("path")
+      .attr("d", d3.sankeyLinkHorizontal())
+      .attr("fill","none")
+      .attr("stroke", d => stateColor(STATES[d.source.index]))
+      .attr("stroke-width", d => Math.max(1, d.width))
+      .attr("stroke-opacity", 0.35)
+    .append("title")
+      .text(d => `${STATES[d.source.index]} → ${STATES[d.target.index]}: ${d.value} users (${d.pct}%)`);
+
+  // Nodes
+  svg.append("g").selectAll("rect")
+    .data(graph.nodes)
+    .join("rect")
+      .attr("x", d => d.x0).attr("y", d => d.y0)
+      .attr("height", d => d.y1 - d.y0)
+      .attr("width", d => d.x1 - d.x0)
+      .attr("rx", 3)
+      .attr("fill", d => stateColor(STATES[d.index]))
+      .attr("opacity", 0.9);
+
+  // Labels
+  svg.append("g").selectAll("text")
+    .data(graph.nodes)
+    .join("text")
+      .attr("x", d => d.x0 < W/2 ? d.x1 + 6 : d.x0 - 6)
+      .attr("y", d => (d.y0 + d.y1) / 2)
+      .attr("dy","0.35em")
+      .attr("text-anchor", d => d.x0 < W/2 ? "start" : "end")
+      .attr("fill","#e2e8f0")
+      .attr("font-size","11px")
+      .attr("font-family","'DM Mono',monospace")
+      .text(d => STATES[d.index]);
+})();
+
+// ══════════════════════════════════════════════════════════════════════════
+// SORTABLE TABLE
+// ══════════════════════════════════════════════════════════════════════════
+(function() {
+  const table = document.getElementById("ttt-table");
+  if (!table) return;
+  const headers = table.querySelectorAll("th");
+  let sortCol = -1, asc = true;
+
+  headers.forEach((th, i) => {
+    th.addEventListener("click", () => {
+      asc = (sortCol === i) ? !asc : true;
+      sortCol = i;
+      const tbody = table.querySelector("tbody");
+      const rows  = Array.from(tbody.querySelectorAll("tr"));
+      rows.sort((a, b) => {
+        const ta = a.cells[i].innerText.replace(/[^0-9.-]/g,"");
+        const tb = b.cells[i].innerText.replace(/[^0-9.-]/g,"");
+        const na = parseFloat(ta), nb = parseFloat(tb);
+        const va = isNaN(na) ? ta : na;
+        const vb = isNaN(nb) ? tb : nb;
+        return asc ? (va > vb ? 1 : -1) : (va < vb ? 1 : -1);
+      });
+      rows.forEach(r => tbody.appendChild(r));
+      headers.forEach(h => h.textContent = h.textContent.replace(/ [▲▼]/,""));
+      th.textContent += asc ? " ▲" : " ▼";
+    });
+  });
+})();
+</script>
+</body>
+</html>
